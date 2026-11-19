@@ -3,12 +3,10 @@ name: Terraform OPA Policy Check
 on:
   push:
     branches:
-      - main
-      - dev
+      - compliant
   pull_request:
     branches:
-      - main
-      - dev
+      - compliant
 
 jobs:
   policy-check:
