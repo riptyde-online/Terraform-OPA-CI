@@ -31,6 +31,6 @@ resource "aws_instance" "client" {
   vpc_security_group_ids = [aws_security_group.ec2_sg.id]
 
   tags = {
-    NotaNameTag = "test-client"
+    Name = "test-client"
   }
 }
