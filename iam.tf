@@ -22,7 +22,7 @@ resource "aws_iam_role_policy" "app_policy" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Action   = ["s3:*", "logs:*", "*"]
+      Action   = ["s3:PutObject","s3:GetObject","logs:CreateLogStream","logs:PutLogEvents"]
       Effect   = "Allow"
       Resource = "*" #allows all resources
     }]
