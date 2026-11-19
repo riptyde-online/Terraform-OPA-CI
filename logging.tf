@@ -19,7 +19,7 @@ resource "aws_s3_bucket_ownership_controls" "flow_logs_ownership" {
 resource "aws_s3_bucket_acl" "flow_logs_acl" {
   depends_on = [aws_s3_bucket_ownership_controls.flow_logs_ownership]
   bucket     = aws_s3_bucket.flow_logs_bucket.id
-  acl        = "public-read" #set to private
+  acl        = "private" #set to private
 }
 
 # CloudWatch Log Group
