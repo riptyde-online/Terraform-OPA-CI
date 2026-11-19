@@ -1,0 +1,122 @@
+name: Terraform OPA Policy Check
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - main
+      - dev
+
+jobs:
+  policy-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Install OPA
+        run: |
+          curl -L -o opa https://openpolicyagent.org/downloads/latest/opa_linux_amd64_static
+          chmod +x opa
+          sudo mv opa /usr/local/bin/
+      
+      - name: Install jq
+        run: sudo apt-get update && sudo apt-get install -y jq
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Plan (JSON)
+        run: |
+          terraform plan -out=tfplan
+          terraform show -json tfplan > plan.json
+
+      - name: Run OPA Policy Check
+        run: |
+          echo ""
+          echo "+------------------------------------+"
+          echo "|          OPA POLICY CHECK          |"
+          echo "+------------------------------------+"
+          
+          RUN_ID=$(date +"%Y%m%d-%H%M%S") 
+          echo "Run ID: $RUN_ID"
+          
+          RESULT=$(opa eval --format=json -d policies/ -i plan.json "data.terraform.security.deny")
+          OPA_EXIT=$?
+          
+          if [ "$OPA_EXIT" -ne 0 ]; then
+          echo "OPA evaluation failed with exit code $OPA_EXIT"
+          echo "Raw output: $RESULT"
+          exit 1
+          fi
+          
+          echo "$RESULT" > opa-result.json
+          
+          VIOLATIONS=$(echo "$RESULT" | jq '[.result[0].expressions[0].value | keys[]]')
+          COUNT=$(echo "$VIOLATIONS" | jq 'length')
+          
+          echo ""
+          echo "Violations:"
+          if [ "$COUNT" -eq 0 ]; then
+            echo " - None"
+          else
+            echo "$VIOLATIONS" | jq -r '.[] | " - " + .'
+          fi
+
+          echo ""
+          echo "--------------------------------------"
+          echo "TOTAL VIOLATIONS: $COUNT"
+          echo "--------------------------------------"
+          
+          # report creation
+          echo "OPA POLICY REPORT" > opa-report.txt
+          echo "RUN ID: $RUN_ID" >> opa-report.txt
+          echo "" >> opa-report.txt
+          echo "VIOLATIONS:" >> opa-report.txt
+          echo "$VIOLATIONS" | jq -r '.[]' >> opa-report.txt
+          echo "" >> opa-report.txt
+          echo "TOTAL VIOLATIONS: $COUNT" >> opa-report.txt
+          echo "COMMIT: $GITHUB_SHA" >> opa-report.txt
+          echo "BRANCH: $GITHUB_REF_NAME" >> opa-report.txt
+          
+          echo ""
+          
+          if [ "$COUNT" -gt 0 ]; then
+            echo ""
+            echo "**************************************"
+            echo "*          POLICY CHECK FAILED       *"
+            echo "*        PIPELINE STOPPED            *"
+            echo "**************************************"
+            exit 1
+          else
+            echo ""
+            echo "**************************************"
+            echo "*          POLICY CHECK PASSED       *"
+            echo "**************************************"
+          fi
+
+      - name: Upload OPA report
+        if: always()   # runs even if policy check failed
+        uses: actions/upload-artifact@v4
+        with:
+          name: opa-report
+          path: |
+            opa-report.txt
+            opa-result.json
+            plan.json
